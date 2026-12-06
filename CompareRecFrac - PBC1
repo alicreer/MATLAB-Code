@@ -1,0 +1,30 @@
+function [Max, pairs, a] = CompareRecFrac()
+
+Max = 0; %Max = Longest recurring period
+S = []; %S = All denominators which achieve period
+
+for s = 9:10:749
+    [k, ~] = RecFrac2(1,s);
+    if k > Max
+        Max = k;
+        S = s;
+    elseif k == Max
+        S = [S,s];
+    end
+end
+
+pairs = []; %pairs = All fractions which reach the max
+for s = S
+    for r = 1:s-1
+        [k, ~] = RecFrac1(r,s);
+        if k == Max
+            pairs = [pairs; r,s];
+        end
+    end
+end
+
+r = pairs(end,1);
+s = pairs(end,2);
+[~, a] = RecFrac2(r,s);
+fprintf('%d/%d = 0.%s\n', r,s,sprintf('%d',a));
+end
