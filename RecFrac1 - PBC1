@@ -1,0 +1,28 @@
+function [k, a] = RecFrac1(p,q)
+
+if p >= q || mod(q,10) ~= 9
+    error('Require p < q and q ending in 9.')
+end
+
+R = p; % R = Remainder
+IR = p; % IR = Initial Remainder
+k = 0; % k = Length of recurring period
+a = zeros(1, q-1); % a = The recurring digits (zero vector)
+
+while true
+    digit = floor(10*R/q);
+    R = 10*R - digit*q;
+    k = k + 1;
+    a(k) = digit;
+
+    if R == IR
+        break;
+    end
+end
+
+a = a(1:k); % a = The recurring digits (digits in vector)
+
+fprintf('Recurring period (k) = %d\n', k);
+fprintf('Recurring digits (a) = %s\n', sprintf('%d', a));
+
+end
