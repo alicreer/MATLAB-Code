@@ -1,0 +1,143 @@
+function FoxRab2()
+%Starting conditions
+F0 = [300; -550]; % Fox start
+R0 = [0; 0]; % Rabbit start
+B = [600; 600]; % Burrow
+sf = 15; % Fox initial speed
+sr = 11; % Rabbit initial speed
+muf = 0.0003; % Fox fatigue rate
+mur = 0.0008; % Rabbit fatigue rate
+Wsw = [200; -400]; % Warehouse South-west corner
+Wnw = [200; 0]; % Warehouse North-west corner
+Dr = B-R0; % Rabbit direction
+Ur = Dr/norm(Dr); % Rabbit unit direction
+
+%Distance and time moved for Fox to get past the Warehouse
+D1 = norm(Wsw-F0); % Distance to warehouse
+t1 = expm1(muf*D1)/(muf*sf); % Time taken
+R1 = R0+Ur*log1p(mur*sr*t1)/mur; % Rabbit position at t1
+F1 = Wsw; % Fox position at south-west corner
+if R1(1) >= Wsw(1) && R1(2) <= Wnw(2)
+    D2 = norm(Wnw-Wsw); % Warehouse boundary distance
+    t2 = (exp(muf*(D1+D2))-exp(muf*D1))/(muf*sf);
+    F2 = Wnw; % Fox position at north-west corner
+else
+    D2 = 0; % No further warehouse movement
+    t2 = 0;
+    F2 = F1; % Fox remains at south-west corner
+end
+T = t1+t2; % Total elapsed time
+R2 = R0+Ur*log1p(mur*sr*T)/mur; % Rabbit position
+
+%Fox's Pursuit of the Rabbit past the Warehouse
+Y0 = [F2;R2;D1+D2;norm(R2-R0)]; % Positions and distances
+tb = expm1(mur*norm(B-R0))/(mur*sr); % Burrow time without reset
+options = odeset('RelTol',1e-8,'AbsTol',1e-10, ...
+    'Events',@(t,Y) StopChase(t,Y,0,1));
+[t,Y,te,Ye,ie] = ode45(@(t,Y) Pursuit(t,Y,0),[T,tb],Y0,options);
+if ~isempty(ie) && ie(end)==4
+    Fw = Ye(end,1:2)'; % Fox position when sight is lost
+    df = Ye(end,5); % Fox distance travelled
+    Dwall = norm(Wnw-Fw); % Distance to north-west corner
+    Tw = te(end)+(exp(muf*(df+Dwall))-exp(muf*df))/(muf*sf);
+    Rw = R0+Ur*log1p(mur*sr*Tw)/mur; % Rabbit position
+    Yw = [Wnw;Rw;df+Dwall;norm(Rw-R0)];
+    options = odeset('RelTol',1e-8,'AbsTol',1e-10, ...
+        'Events',@(t,Y) StopChase(t,Y,0,0));
+    [t3,Y3,te,Ye,ie] = ode45(@(t,Y) Pursuit(t,Y,0),[Tw,tb],Yw,options);
+    t = [t;Tw;t3(2:end)];
+    Y = [Y;Yw';Y3(2:end,:)];
+end
+tc = NaN; % First 5m encounter
+if ~isempty(ie) && ie(end)==2
+    tc = te(end); % Fatigue reset time
+    reset = Ye(end,6); % Rabbit distance at reset
+    options = odeset('RelTol',1e-8,'AbsTol',1e-10, ...
+        'Events',@(t,Y) StopChase(t,Y,1,0));
+    [t3,Y3,~,~,ie] = ode45(@(t,Y) Pursuit(t,Y,reset),[tc,tb],Ye(end,:)',options);
+    t = [t;t3(2:end)];
+    Y = [Y;Y3(2:end,:)];
+end
+F = Y(:,1:2); % Fox positions
+R = Y(:,3:4); % Rabbit positions
+
+%Solving the pursuit ODE
+function dY = Pursuit(~,Y,reset)
+Df = Y(3:4)-Y(1:2); % Direction towards rabbit
+Vf = sf*exp(-muf*Y(5)); % Fox speed
+Vr = sr*exp(-mur*(Y(6)-reset)); % Rabbit speed
+dY = [Vf*Df/norm(Df);Vr*Ur;Vf;Vr];
+end
+
+%Determining whether the fox catches the rabbit
+T = t(end); % Final time
+Fend = F(end,:); % Final fox position
+Dfox = Y(end,5); % Total distance travelled
+if isempty(ie)
+    Outcome = "Rabbit escapes";
+elseif ie(end)==1
+    Outcome = "Fox catches rabbit";
+else
+    Outcome = "Rabbit escapes";
+end
+
+%Determining if the chase should be stopped
+function [value,isterminal,direction] = StopChase(~,Y,done,watch)
+D = norm(Y(3:4)-Y(1:2)); % Distance between animals
+Db = dot(B-Y(3:4),Ur); % Distance to burrow
+Sight = 1; % Clear line of sight
+if watch && Y(3)>200 && Y(1)<200
+    Sight = (200-Y(1))*Y(4)+(Y(3)-200)*Y(2);
+end
+value = [D-0.1;(D-5)*(~done)+done;Db;Sight];
+isterminal = [1;1;1;1];
+direction = [-1;-1;-1;-1];
+end
+
+%Outputs
+Outcome
+T
+Fend
+Dfox
+tc
+plot([F0(1);F1(1);F2(1);F(:,1)], ...
+     [F0(2);F1(2);F2(2);F(:,2)],'r', ...
+     [R0(1);R1(1);R2(1);R(:,1)], ...
+     [R0(2);R1(2);R2(2);R(:,2)],'b')
+axis([0 1000 -600 650])
+grid on
+hold on
+plot([200 200],[0 -400],'k','LineWidth',2) % Warehouse boundary
+plot(B(1),B(2),'go') % Burrow
+legend('Fox','Rabbit','Warehouse','Burrow')
+hold off
+exportgraphics(gcf,'FoxRab2.png','Resolution',300)
+
+%Validation Checks
+Path = [F0';F1';F2';F]; % Fox trajectory
+Inside = Path(:,1)>200 & Path(:,2)>-400 & Path(:,2)<0;
+WarehouseCheck = ~any(Inside);
+
+Dend = norm(F(end,:)-R(end,:)); % Final separation
+Dbend = norm(R(end,:)-B'); % Distance to burrow
+
+if Outcome == "Fox catches rabbit"
+    EventCheck = abs(Dend-0.1)<1e-5;
+else
+    EventCheck = Dbend<1e-5;
+end
+
+if isnan(tc)
+    ResetCheck = NaN; % No reset recorded
+else
+    [~,i] = min(abs(t-tc));
+    ResetCheck = abs(norm(F(i,:)-R(i,:))-5)<1e-4;
+end
+
+WarehouseCheck
+EventCheck
+ResetCheck
+Dend
+Dbend
+end
+
