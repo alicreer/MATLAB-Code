@@ -1,0 +1,121 @@
+function FoxRab1()
+%Starting conditions
+F0 = [300; -550]; % Fox start
+R0 = [0; 0]; % Rabbit start
+B = [600; 600]; % Burrow
+sf = 15; % Fox initial speed
+sr = 11; % Rabbit initial speed
+Wsw = [200; -400]; % Warehouse South-west corner
+Wnw = [200; 0]; % Warehouse North-west corner
+Dr = B-R0; % Rabbit direction
+Vr = sr*Dr/norm(Dr); % Rabbit velocity
+Df = Wsw-F0; % Fox direction
+Vf = sf*Df/norm(Df); % Fox velocity
+
+%Distance and time moved for Fox to get past the Warehouse
+D1 = norm(Wsw-F0); % Distance to warehouse
+t1 = D1/sf; % Time taken
+R1 = R0+Vr*t1; % Rabbit position at t1
+F1 = Wsw; % Fox position at south-west corner
+if R1(1) >= Wsw(1) && R1(2) <= Wnw(2)
+    D2 = norm(Wnw-Wsw); % Warehouse boundary distance
+    t2 = D2/sf; % Time to north-west corner
+    F2 = Wnw; % Fox position at north-west corner
+else
+    t2 = 0; % No further warehouse movement
+    F2 = F1; % Fox remains at south-west corner
+end
+R2 = R1+Vr*t2; % Rabbit position
+T = t1+t2; % Total elapsed time
+
+%Fox's Pursuit of the Rabbit past the Warehouse
+Y0 = [F2;R2]; % Initial positions
+tb = norm(B-R0)/sr; % Time for rabbit to reach burrow
+options = odeset('RelTol',1e-8,'AbsTol',1e-10, ...
+    'Events',@(t,Y) StopChase(t,Y,B,Dr/norm(Dr),1));
+[t,Y,te,Ye,ie] = ode45(@(t,Y) Pursuit(t,Y,sf,Vr),[T,tb],Y0,options);
+if ~isempty(ie) && ie(end)==3
+    Fw = Ye(end,1:2)'; % Fox position when sight is lost
+    Rw = Ye(end,3:4)'; % Rabbit position
+    D2 = norm(Wnw-Fw); % Distance to north-west corner
+    Tw = te(end)+D2/sf; % Time fox reaches corner
+    Rw = Rw+Vr*(Tw-te(end)); % Rabbit position at corner
+    options = odeset('RelTol',1e-8,'AbsTol',1e-10, ...
+        'Events',@(t,Y) StopChase(t,Y,B,Dr/norm(Dr),0));
+    [t3,Y3,~,~,ie] = ode45(@(t,Y) Pursuit(t,Y,sf,Vr),[Tw,tb],[Wnw;Rw],options);
+    t = [t;Tw;t3(2:end)];
+    Y = [Y;[Wnw;Rw]';Y3(2:end,:)];
+end
+F = Y(:,1:2); % Fox positions
+R = Y(:,3:4); % Rabbit positions
+
+%Solving the pursuit ODE
+function dY = Pursuit(~,Y,sf,Vr)
+Df = Y(3:4)-Y(1:2); % Direction towards rabbit
+dY = [sf*Df/norm(Df);Vr]; % Equations of motion
+end
+
+%Determining whether the fox catches the rabbit
+T = t(end); % Final time
+Fend = F(end,:); % Final fox position
+Dfox = sf*T; % Total distance travelled
+if isempty(ie)
+    Outcome = "Rabbit escapes";
+elseif ie(end)==1
+    Outcome = "Fox catches rabbit";
+else
+    Outcome = "Rabbit escapes";
+end
+
+
+%Determining if the chase should be stopped
+function [value,isterminal,direction] = StopChase(~,Y,B,Ur,watch)
+Df = norm(Y(3:4)-Y(1:2)); % Distance between animals
+Db = dot(B-Y(3:4),Ur); % Distance to burrow
+Sight = 1; % Clear line of sight
+if watch && Y(3)>200 && Y(1)<200
+    Sight = (200-Y(1))*Y(4)+(Y(3)-200)*Y(2);
+end
+value = [Df-0.1;Db;Sight];
+isterminal = [1;1;1];
+direction = [-1;-1;-1];
+end
+
+%Outputs
+Outcome
+T
+Fend
+Dfox
+plot([F0(1);F1(1);F2(1);F(:,1)], ...
+     [F0(2);F1(2);F2(2);F(:,2)],'r', ...
+     [R0(1);R1(1);R2(1);R(:,1)], ...
+     [R0(2);R1(2);R2(2);R(:,2)],'b')
+axis([0 1000 -600 650])
+grid on
+hold on
+plot([200 200],[0 -400],'k','LineWidth',2) % Warehouse boundary
+plot(B(1),B(2),'go') % Burrow
+legend('Fox','Rabbit','Warehouse','Burrow')
+hold off
+exportgraphics(gcf,'FoxRab1.png','Resolution',300)
+
+%Validation Checks
+Path = [F0';F1';F2';F]; % Fox trajectory
+Inside = Path(:,1)>200 & Path(:,2)>-400 & Path(:,2)<0;
+WarehouseCheck = ~any(Inside);
+
+Dend = norm(F(end,:)-R(end,:)); % Final separation
+Dbend = norm(R(end,:)-B'); % Distance to burrow
+
+if Outcome == "Fox catches rabbit"
+    EventCheck = abs(Dend-0.1)<1e-5;
+else
+    EventCheck = Dbend<1e-5;
+end
+
+WarehouseCheck
+EventCheck
+Dend
+Dbend
+end
+
